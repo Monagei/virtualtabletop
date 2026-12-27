@@ -171,3 +171,5 @@ The project is licensed under [GPLv3](https://www.gnu.org/licenses/gpl-3.0.en.ht
 It uses artwork and fonts from various sources. For their licensing information, see the [About section](https://virtualtabletop.io/#About) of the website.
 
 The games in the public library have their license information and attributions inside their `Attribution` section when selecting them in the Game Shelf (or in their [JSON files](https://github.com/ArnoldSmith86/virtualtabletop/tree/main/library/games)).
+
+integración continua con jenkins y despliegue automatizado en kubernetes.
