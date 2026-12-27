@@ -7,16 +7,16 @@ pipeline {
 
     environment {
         IMAGE_NAME = 'virtualtabletop'
-        CONTAINER_NAME = 'virtualtabletop-app'
-        APP_PORT = '8272'
+        DEPLOYMENT_NAME = 'virtualtabletop'
+        CONTAINER_NAME = 'virtualtabletop'
+        APP_URL = 'http://192.168.49.2:30082/'
     }
 
     stages {
-
         stage('Descargar proyecto') {
             steps {
                 checkout scm
-                echo 'Proyecto descargado'
+                echo 'Proyecto descargado desde GitHub'
             }
         }
 
@@ -24,43 +24,49 @@ pipeline {
             steps {
                 sh '''
                     docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} .
-                    docker tag ${IMAGE_NAME}:${BUILD_NUMBER} ${IMAGE_NAME}:latest
+                    docker save -o /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar ${IMAGE_NAME}:${BUILD_NUMBER}
                 '''
-                echo 'Imagen creada'
+                echo 'Imagen Docker construida'
             }
         }
 
-        stage('Desplegar aplicación') {
+        stage('Transferir imagen a Kubernetes') {
             steps {
                 sh '''
-                    docker rm -f ${CONTAINER_NAME} || true
-
-                    docker run -d \
-                      --name ${CONTAINER_NAME} \
-                      --restart unless-stopped \
-                      -p ${APP_PORT}:${APP_PORT} \
-                      -v vtt-save:/app/save \
-                      ${IMAGE_NAME}:${BUILD_NUMBER}
+                    docker exec -i minikube ctr -n k8s.io images import - < /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar
+                    rm -f /tmp/${IMAGE_NAME}-${BUILD_NUMBER}.tar
                 '''
-                echo 'Aplicación desplegada'
+                echo 'Imagen transferida a Minikube'
+            }
+        }
+
+        stage('Actualizar despliegue') {
+            steps {
+                sh '''
+                    kubectl set image deployment/${DEPLOYMENT_NAME} ${CONTAINER_NAME}=${IMAGE_NAME}:${BUILD_NUMBER}
+                    kubectl rollout status deployment/${DEPLOYMENT_NAME} --timeout=240s
+                '''
+                echo 'Despliegue actualizado'
             }
         }
 
         stage('Verificar aplicación') {
             steps {
                 sh '''
+                    kubectl wait --for=condition=Ready pod -l app=virtualtabletop --timeout=180s
+                    kubectl get deployment ${DEPLOYMENT_NAME}
+                    kubectl get pods -l app=virtualtabletop
+                    kubectl get endpoints virtualtabletop-service
+
                     for i in $(seq 1 20); do
-                      if docker exec ${CONTAINER_NAME} node -e \
-                        "fetch('http://127.0.0.1:8272').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
-                      then
-                        echo "Aplicación funcionando"
-                        exit 0
-                      fi
-                      sleep 3
+                        if curl -fsS ${APP_URL} -o /dev/null; then
+                            echo "Aplicación accesible correctamente"
+                            exit 0
+                        fi
+                        sleep 3
                     done
 
-                    echo "Error al iniciar la aplicación"
-                    docker logs ${CONTAINER_NAME}
+                    echo "La aplicación no responde"
                     exit 1
                 '''
             }
@@ -69,10 +75,10 @@ pipeline {
 
     post {
         success {
-            echo 'Proceso terminado correctamente'
+            echo 'Completado correctamente'
         }
         failure {
-            echo 'El proceso ha fallado'
+            echo 'Error durante el proceso'
         }
     }
 }
